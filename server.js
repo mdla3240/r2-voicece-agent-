@@ -146,24 +146,46 @@ const wss = new WebSocketServer({
   maxPayload: 1024 * 1024
 });
 
+
 server.on("upgrade", (req, socket, head) => {
-  const signature = req.headers["x-twilio-signature"] || "";
-
-  const valid = req.url === "/media-stream" &&
-    twilio.validateRequest(
-      TWILIO_AUTH_TOKEN,
-      signature,
-      `${PUBLIC_URL}/media-stream`,
-      {}
-    );
-
-  if (!valid || wss.clients.size >= 1) {
-    socket.write("HTTP/1.1 403 Forbidden\r\n\r\n");
+  const reject = (status) => {
+    socket.write(`HTTP/1.1 ${status}\r\nConnection: close\r\n\r\n`);
     socket.destroy();
-    return;
+  };
+
+  if (req.url !== "/media-stream") {
+    console.warn("[Twilio] Invalid stream path");
+    return reject("404 Not Found");
   }
 
+  const signature = req.headers["x-twilio-signature"] || "";
+  const baseUrl = PUBLIC_URL.trim().replace(/\/+$/, "");
+  const streamUrl = `${baseUrl}/media-stream`;
+
+  const valid = signature && twilio.validateRequest(
+    TWILIO_AUTH_TOKEN,
+    signature,
+    streamUrl,
+    {}
+  );
+
+  if (!valid) {
+    console.error("[Twilio] Signature validation failed", {
+      signaturePresent: Boolean(signature),
+      validationUrl: streamUrl
+    });
+    return reject("403 Forbidden");
+  }
+
+  if (wss.clients.size >= 1) {
+    console.warn("[Twilio] Another call is active");
+    return reject("503 Service Unavailable");
+  }
+
+  console.log("[Twilio] WebSocket authenticated");
+
   wss.handleUpgrade(req, socket, head, (ws) => {
+    console.log("[Twilio] WebSocket connected");
     wss.emit("connection", ws, req);
   });
 });
