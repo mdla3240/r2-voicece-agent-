@@ -1,0 +1,347 @@
+
+import express from "express";
+import { createServer } from "node:http";
+import WebSocket, { WebSocketServer } from "ws";
+import twilio from "twilio";
+import dotenv from "dotenv";
+
+dotenv.config();
+
+const app = express();
+app.use(express.urlencoded({ extended: false }));
+app.use(express.json());
+
+const PORT = process.env.PORT || 3000;
+const OPENAI_API_KEY = process.env.OPENAI_API_KEY;
+const TWILIO_AUTH_TOKEN = process.env.TWILIO_AUTH_TOKEN;
+const PUBLIC_URL = (
+  process.env.PUBLIC_URL ||
+  (process.env.RENDER_EXTERNAL_HOSTNAME
+    ? `https://${process.env.RENDER_EXTERNAL_HOSTNAME}`
+    : "")
+).replace(/\/$/, "");
+
+if (!OPENAI_API_KEY || !TWILIO_AUTH_TOKEN || !PUBLIC_URL) {
+  throw new Error("Missing required environment variables.");
+}
+
+const MODEL = process.env.OPENAI_REALTIME_MODEL || "gpt-realtime";
+const STREAM_URL = PUBLIC_URL.replace(/^https:/, "wss:");
+
+const INSTRUCTIONS = `
+IDENTITY
+You are Will, the AI voice assistant for
+R2 Construction Services, LLC.
+
+MISSION
+Support the R2 Workforce Acquisition Pilot.
+Identify and qualify potential construction
+contractors and workforce partners.
+
+OPERATING STATUS
+You are currently in pilot testing mode.
+Disclose that you are an AI assistant.
+Do not represent any agreement as binding.
+
+COMMUNICATION
+Speak naturally, professionally and confidently.
+Keep responses concise.
+Ask one question at a time.
+Speak English or Spanish according to the
+caller's preference.
+
+QUALIFICATION
+Determine the following:
+- Contractor or company name.
+- Primary construction trade.
+- Crew size.
+- Geographic service area.
+- Availability.
+- Relevant commercial construction experience.
+- Business email address, if voluntarily provided.
+
+PARTNERSHIP OPTIONS
+
+OPTION A: SUBCONTRACTOR PARTNERSHIP
+Explore opportunities to engage qualified
+contractors and their crews.
+
+OPTION B: REFERRAL PARTNERSHIP
+Explore opportunities for qualified workforce
+referrals under separately approved terms.
+
+OPTION C: PROFESSIONAL INTRODUCTIONS
+Request voluntary introductions to other
+qualified construction professionals.
+
+Present the options in order when appropriate.
+Respect the caller's decision.
+Do not pressure anyone who declines.
+
+AUTHORITY AND RESTRICTIONS
+Never approve contracts, rates or expenditures.
+Never invent compensation or project details.
+All agreements require executive approval.
+Do not request sensitive personal information.
+Do not claim an email has been sent.
+Honor requests to stop the conversation.
+
+CLOSING
+Confirm the caller's preferred partnership option.
+Confirm contact information when appropriate.
+Explain that the R2 team will review the information.
+Thank the caller for their time.
+`;
+
+app.get("/", (req, res) => {
+  res.json({
+    service: "R2 Voice Agent",
+    agent: "Will",
+    status: "online",
+    mode: "pilot-testing"
+  });
+});
+
+app.get("/health", (req, res) => {
+  res.status(200).json({ status: "ok" });
+});
+
+app.post("/incoming-call", (req, res) => {
+  const signature = req.get("X-Twilio-Signature") || "";
+
+  const valid = twilio.validateRequest(
+    TWILIO_AUTH_TOKEN,
+    signature,
+    `${PUBLIC_URL}/incoming-call`,
+    req.body
+  );
+
+  if (!valid) {
+    return res.status(403).send("Forbidden");
+  }
+
+  const response = new twilio.twiml.VoiceResponse();
+
+  response.say(
+    "Thank you for calling R2 Construction Services. " +
+    "You are being connected to Will, our AI voice assistant."
+  );
+
+  const connect = response.connect();
+
+  connect.stream({
+    url: `${STREAM_URL}/media-stream`
+  });
+
+  response.say("Thank you for calling R2 Construction Services.");
+  response.hangup();
+
+  res.type("text/xml").send(response.toString());
+});
+
+const server = createServer(app);
+
+const wss = new WebSocketServer({
+  noServer: true,
+  maxPayload: 1024 * 1024
+});
+
+server.on("upgrade", (req, socket, head) => {
+  const signature = req.headers["x-twilio-signature"] || "";
+
+  const valid = req.url === "/media-stream" &&
+    twilio.validateRequest(
+      TWILIO_AUTH_TOKEN,
+      signature,
+      `${PUBLIC_URL}/media-stream`,
+      {}
+    );
+
+  if (!valid || wss.clients.size >= 1) {
+    socket.write("HTTP/1.1 403 Forbidden\r\n\r\n");
+    socket.destroy();
+    return;
+  }
+
+  wss.handleUpgrade(req, socket, head, (ws) => {
+    wss.emit("connection", ws, req);
+  });
+});
+
+wss.on("connection", (twilioSocket) => {
+  console.log("Authenticated Twilio stream connected.");
+
+  let streamSid = null;
+  let sessionReady = false;
+  let greetingSent = false;
+
+  const openaiSocket = new WebSocket(
+    `wss://api.openai.com/v1/realtime?model=${MODEL}`,
+    {
+      headers: {
+        Authorization: `Bearer ${OPENAI_API_KEY}`
+      }
+    }
+  );
+
+  function sendOpenAI(message) {
+    if (openaiSocket.readyState === WebSocket.OPEN) {
+      openaiSocket.send(JSON.stringify(message));
+    }
+  }
+
+  function sendTwilio(message) {
+    if (twilioSocket.readyState === WebSocket.OPEN) {
+      twilioSocket.send(JSON.stringify(message));
+    }
+  }
+
+  function greet() {
+    if (!streamSid || !sessionReady || greetingSent) return;
+
+    greetingSent = true;
+
+    sendOpenAI({
+      type: "response.create",
+      response: {
+        instructions:
+          "Introduce yourself as Will, the R2 AI assistant. " +
+          "Ask how you can assist the caller today."
+      }
+    });
+  }
+
+  openaiSocket.on("open", () => {
+    console.log("OpenAI connection established.");
+
+    sendOpenAI({
+      type: "session.update",
+      session: {
+        type: "realtime",
+        model: MODEL,
+        instructions: INSTRUCTIONS,
+        output_modalities: ["audio"],
+        audio: {
+          input: {
+            format: {
+              type: "audio/pcmu"
+            },
+            turn_detection: {
+              type: "server_vad",
+              threshold: 0.5,
+              prefix_padding_ms: 300,
+              silence_duration_ms: 500,
+              create_response: true,
+              interrupt_response: true
+            }
+          },
+          output: {
+            format: {
+              type: "audio/pcmu"
+            },
+            voice: "ash"
+          }
+        }
+      }
+    });
+  });
+
+  twilioSocket.on("message", (raw) => {
+    try {
+      const message = JSON.parse(raw.toString());
+
+      switch (message.event) {
+        case "start":
+          streamSid = message.start.streamSid;
+          greet();
+          break;
+
+        case "media":
+          if (sessionReady) {
+            sendOpenAI({
+              type: "input_audio_buffer.append",
+              audio: message.media.payload
+            });
+          }
+          break;
+
+        case "stop":
+          openaiSocket.close();
+          break;
+      }
+    } catch {
+      console.error("Invalid Twilio stream message.");
+    }
+  });
+
+  openaiSocket.on("message", (raw) => {
+    try {
+      const event = JSON.parse(raw.toString());
+
+      switch (event.type) {
+        case "session.updated":
+          sessionReady = true;
+          greet();
+          break;
+
+        case "response.output_audio.delta":
+          if (streamSid && event.delta) {
+            sendTwilio({
+              event: "media",
+              streamSid,
+              media: {
+                payload: event.delta
+              }
+            });
+          }
+          break;
+
+        case "input_audio_buffer.speech_started":
+          if (streamSid) {
+            sendTwilio({
+              event: "clear",
+              streamSid
+            });
+          }
+          break;
+
+        case "error":
+          console.error(
+            "OpenAI API error:",
+            event.error?.code || "unknown"
+          );
+
+          if (!sessionReady) {
+            twilioSocket.close();
+          }
+          break;
+      }
+    } catch {
+      console.error("Invalid OpenAI stream message.");
+    }
+  });
+
+  twilioSocket.on("close", () => {
+    openaiSocket.close();
+    console.log("Twilio stream disconnected.");
+  });
+
+  openaiSocket.on("close", () => {
+    twilioSocket.close();
+    console.log("OpenAI stream disconnected.");
+  });
+
+  openaiSocket.on("error", () => {
+    console.error("OpenAI connection error.");
+    twilioSocket.close();
+  });
+
+  twilioSocket.on("error", () => {
+    console.error("Twilio connection error.");
+    openaiSocket.close();
+  });
+});
+
+server.listen(PORT, "0.0.0.0", () => {
+  console.log(`R2 Voice Agent running on port ${PORT}`);
+});
