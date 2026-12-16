@@ -217,20 +217,22 @@ wss.on("connection", (twilioSocket) => {
     }
   }
 
-  function greet() {
-    if (!streamSid || !sessionReady || greetingSent) return;
+  
+function greet() {
+  if (!streamSid || !sessionReady || greetingSent) return;
 
-    greetingSent = true;
+  greetingSent = true;
 
-    sendOpenAI({
-      type: "response.create",
-      response: {
-        instructions:
-          "Introduce yourself as Will, the R2 AI assistant. " +
-          "Ask how you can assist the caller today."
-      }
-    });
-  }
+  sendOpenAI({
+    type: "response.create",
+    response: {
+      instructions:
+        "Speak in American English. " +
+        "Say: Hello, this is Will, the AI assistant for R2 Construction Services. How may I assist you today?"
+    }
+  });
+}
+
 
   openaiSocket.on("open", () => {
     console.log("OpenAI connection established.");
@@ -240,7 +242,10 @@ wss.on("connection", (twilioSocket) => {
       session: {
         type: "realtime",
         model: MODEL,
-        instructions: INSTRUCTIONS,
+        instructions: INSTRUCTIONS +
+  "\nAlways speak American English by default. " +
+  "Switch to Spanish only when the caller requests it. " +
+  "Do not switch to other languages.",
         output_modalities: ["audio"],
         audio: {
           input: {
