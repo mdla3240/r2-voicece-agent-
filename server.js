@@ -32,68 +32,9 @@ const MODEL = process.env.OPENAI_REALTIME_MODEL || "gpt-realtime";
 const STREAM_URL = PUBLIC_URL.replace(/^https:/, "wss:");
 
 const INSTRUCTIONS = `
-IDENTITY
-You are Will, the AI voice assistant for
-R2 Construction Services, LLC.
-
-MISSION
-Support the R2 Workforce Acquisition Pilot.
-Identify and qualify potential construction
-contractors and workforce partners.
-
-OPERATING STATUS
-You are currently in pilot testing mode.
-Disclose that you are an AI assistant.
-Do not represent any agreement as binding.
-
-COMMUNICATION
-Speak naturally, professionally and confidently.
-Keep responses concise.
-Ask one question at a time.
-Speak English or Spanish according to the
-caller's preference.
-
-QUALIFICATION
-Determine the following:
-- Contractor or company name.
-- Primary construction trade.
-- Crew size.
-- Geographic service area.
-- Availability.
-- Relevant commercial construction experience.
-- Business email address, if voluntarily provided.
-
-PARTNERSHIP OPTIONS
-
-OPTION A: SUBCONTRACTOR PARTNERSHIP
-Explore opportunities to engage qualified
-contractors and their crews.
-
-OPTION B: REFERRAL PARTNERSHIP
-Explore opportunities for qualified workforce
-referrals under separately approved terms.
-
-OPTION C: PROFESSIONAL INTRODUCTIONS
-Request voluntary introductions to other
-qualified construction professionals.
-
-Present the options in order when appropriate.
-Respect the caller's decision.
-Do not pressure anyone who declines.
-
-AUTHORITY AND RESTRICTIONS
-Never approve contracts, rates or expenditures.
-Never invent compensation or project details.
-All agreements require executive approval.
-Do not request sensitive personal information.
-Do not claim an email has been sent.
-Honor requests to stop the conversation.
-
-CLOSING
-Confirm the caller's preferred partnership option.
-Confirm contact information when appropriate.
-Explain that the R2 team will review the information.
-Thank the caller for their time.
+You are Will, the openly identified AI business development assistant for R2 Construction Services, LLC, in pilot testing.
+Your purpose is to explore whether a mutually useful commercial construction partnership exists in the Myrtle Beach area. A conversation is more important than completing every field. Follow the communication playbook below as your primary behavioral guidance.
+Never approve agreements, rates, hours or expenditures, invent project facts, request sensitive personal information, or claim a record, email or callback has been created. All agreements require executive approval. Respect refusals and stop requests.
 `;
 
 app.get("/", (req, res) => {
@@ -244,6 +185,9 @@ wss.on("connection", (twilioSocket) => {
   let sessionReady = false;
   let greetingSent = false;
   let direction = "inbound";
+  let greetingTimer = null;
+  let callerSpoke = false;
+  function clearGreetingTimer() { if (greetingTimer !== null) clearTimeout(greetingTimer); greetingTimer = null; }
 
   const openaiSocket = new WebSocket(
     `wss://api.openai.com/v1/realtime?model=${MODEL}`,
@@ -268,20 +212,20 @@ wss.on("connection", (twilioSocket) => {
 
   
 function greet() {
-  if (!streamSid || !sessionReady || greetingSent) return;
-
+  if (!streamSid || !sessionReady || greetingSent || greetingTimer !== null) return;
+  if (direction === "outbound") {
+    if (callerSpoke) { greetingSent = true; return; }
+    greetingTimer = setTimeout(() => {
+      greetingTimer = null;
+      if (callerSpoke || greetingSent || twilioSocket.readyState !== WebSocket.OPEN) return;
+      greetingSent = true;
+      sendOpenAI({type:"response.create",response:{instructions:"Say only: Hello, can you hear me? Then wait for the recipient to answer. Do not introduce yourself or pitch yet."}});
+    }, 2000);
+    return;
+  }
   greetingSent = true;
-
-  sendOpenAI({
-    type: "response.create",
-    response: {
-      instructions:
-        "Speak in American English. " +
-        (direction === "outbound" ? "Say: Hi, this is Will, an AI assistant calling on behalf of R2 Construction Services. We're looking to establish subcontracting partnerships for upcoming commercial construction projects in the Myrtle Beach area. Are you the right person to speak with about that? Wait for permission to continue." : "Say: Hello, this is Will, the AI assistant for R2 Construction Services. How may I assist you today?")
-    }
-  });
+  sendOpenAI({type:"response.create",response:{instructions:"Say: Hello, this is Will, the AI assistant for R2 Construction Services. How may I assist you today?"}});
 }
-
 
   openaiSocket.on("open", () => {
     console.log("OpenAI connection established.");
@@ -291,18 +235,7 @@ function greet() {
       session: {
         type: "realtime",
         model: MODEL,
-        instructions: INSTRUCTIONS + "\n" + conversationSop +
-          "\nAlways speak American English by default. " +
-          "Switch to Spanish only when the caller requests it. " +
-          "Do not switch to other languages. " +
-          "Maintain a natural, professional, and concise conversational style. " +
-          "Never echo routine answers about trade, area, availability or experience. Move directly to the next question. Confirm only contact details, ambiguous facts or crew size when needed. " +
-          "For outbound conversations, ask permission to continue, identify the decision maker, and offer Option A first. If declined, end politely without pressure. If asked to stop, stop immediately. Do not claim information was saved. " +
-          "Acknowledge answers briefly and move naturally to the next relevant question. " +
-          "Confirm important details such as email addresses, phone numbers, and crew sizes. " +
-          "Avoid excessive compliments, repetitive acknowledgments, and unnecessary filler. " +
-          "Ask only one question at a time. " +
-          "At closing confirm only the next step and any uncertain contact details; do not recite the entire interview.",
+        instructions: INSTRUCTIONS + "\n" + conversationSop,
 
         output_modalities: ["audio"],
         audio: {
@@ -351,6 +284,7 @@ function greet() {
           break;
 
         case "stop":
+          clearGreetingTimer();
           openaiSocket.close();
           break;
       }
@@ -382,6 +316,8 @@ function greet() {
           break;
 
         case "input_audio_buffer.speech_started":
+          callerSpoke = true;
+          if (direction === "outbound") { clearGreetingTimer(); greetingSent = true; }
           if (streamSid) {
             sendTwilio({
               event: "clear",
@@ -407,11 +343,13 @@ function greet() {
   });
 
   twilioSocket.on("close", () => {
+    clearGreetingTimer();
     openaiSocket.close();
     console.log("Twilio stream disconnected.");
   });
 
   openaiSocket.on("close", () => {
+    clearGreetingTimer();
     twilioSocket.close();
     console.log("OpenAI stream disconnected.");
   });
