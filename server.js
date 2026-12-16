@@ -275,7 +275,7 @@ function greet() {
     response: {
       instructions:
         "Speak in American English. " +
-        (direction === "outbound" ? "Say: Hi, this is Will, an AI assistant calling on behalf of R2 Construction Services. We are exploring subcontracting opportunities with drywall and framing contractors in the Grand Strand. Are you the right person to speak with about that? Wait for permission to continue." : "Say: Hello, this is Will, the AI assistant for R2 Construction Services. How may I assist you today?")
+        (direction === "outbound" ? "Say: Hi, this is Will, an AI assistant calling on behalf of R2 Construction Services. We're looking to establish subcontracting partnerships for upcoming commercial construction projects in the Myrtle Beach area. Are you the right person to speak with about that? Wait for permission to continue." : "Say: Hello, this is Will, the AI assistant for R2 Construction Services. How may I assist you today?")
     }
   });
 }
