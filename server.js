@@ -243,9 +243,17 @@ function greet() {
         type: "realtime",
         model: MODEL,
         instructions: INSTRUCTIONS +
-  "\nAlways speak American English by default. " +
-  "Switch to Spanish only when the caller requests it. " +
-  "Do not switch to other languages.",
+          "\nAlways speak American English by default. " +
+          "Switch to Spanish only when the caller requests it. " +
+          "Do not switch to other languages. " +
+          "Maintain a natural, professional, and concise conversational style. " +
+          "Do not repeat or paraphrase every caller response. " +
+          "Acknowledge answers briefly and move naturally to the next relevant question. " +
+          "Confirm important details such as email addresses, phone numbers, and crew sizes. " +
+          "Avoid excessive compliments, repetitive acknowledgments, and unnecessary filler. " +
+          "Ask only one question at a time. " +
+          "Provide a concise summary before concluding the call.",
+
         output_modalities: ["audio"],
         audio: {
           input: {
