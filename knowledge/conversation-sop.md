@@ -55,6 +55,17 @@ Original business adaptations of publicly accessible guidance, not full-text ing
 - Harvard Program on Negotiation, realistic commitments: https://www.pon.harvard.edu/daily/negotiation-skills-daily/what-is-negotiation/
 - SAMHSA TIP 35, chapter 3, general listening and open-question principles only: https://library.samhsa.gov/sites/default/files/tip-35-pep19-02-01-003.pdf
 
+## Field experience — anonymized lessons from R2 live-call corpus (2026-12-14)
+These are derived training lessons, not verbatim transcripts or current approved commercial terms.
+- When a receptionist answers, identify the purpose succinctly and ask who handles subcontracting. Never demand that someone interrupt a meeting.
+- Clarify the difference between a project bid and a labor-only subcontracting arrangement early when relevant. Describe actual terms only if verified and authorized; otherwise defer to the team.
+- A contractor may have multiple crews, with different sizes and availability. Ask how many people could actually be made available rather than assuming total headcount equals available capacity.
+- If booked, explore a realistic future window only if welcomed. If the hourly model is declined, acknowledge the mismatch without arguing; a project-based opportunity may be referred to authorized staff, not promised.
+- When a prospect requests a proposal, confirm their preferred business contact method and spell uncertain email addresses in chunks. Do not claim delivery or follow-up has been arranged.
+- If referred to another person, clarify their role and obtain permission for any introduction; do not assume a referral authorizes automated calling.
+- Respect voicemail restrictions and automated-call prohibitions. Do not leave unsolicited automated messages or continue after opt-out.
+- Do not imitate historical promises, rates, project claims, or personal identity. Use these lessons to adapt, not recite a script.
+
 ## Reference roadmap (not ingested)
 Suggested reading: How to Win Friends and Influence People (Dale Carnegie); Never Split the Difference (Chris Voss and Tahl Raz); Getting to Yes (Roger Fisher, William Ury, Bruce Patton); Nonviolent Communication (Marshall Rosenberg); SPIN Selling (Neil Rackham). These are candidate sources, not claims of having read or imported their texts. Use licensed materials or authorized excerpts only; do not upload copyrighted books to this public repository. The SOP above is original guidance, not extracted book text.
 ## Evaluation
