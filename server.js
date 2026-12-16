@@ -5,6 +5,8 @@ import WebSocket, { WebSocketServer } from "ws";
 import twilio from "twilio";
 import dotenv from "dotenv";
 import { timingSafeEqual } from "node:crypto";
+import { readFileSync } from "node:fs";
+const conversationSop = readFileSync(new URL("./knowledge/conversation-sop.md", import.meta.url), "utf8").split("## Reference roadmap")[0];
 
 dotenv.config();
 
@@ -289,7 +291,7 @@ function greet() {
       session: {
         type: "realtime",
         model: MODEL,
-        instructions: INSTRUCTIONS +
+        instructions: INSTRUCTIONS + "\n" + conversationSop +
           "\nAlways speak American English by default. " +
           "Switch to Spanish only when the caller requests it. " +
           "Do not switch to other languages. " +
@@ -312,7 +314,7 @@ function greet() {
               type: "server_vad",
               threshold: 0.5,
               prefix_padding_ms: 300,
-              silence_duration_ms: 500,
+              silence_duration_ms: 800,
               create_response: true,
               interrupt_response: true
             }
@@ -321,7 +323,7 @@ function greet() {
             format: {
               type: "audio/pcmu"
             },
-            voice: "ash"
+            voice: process.env.OPENAI_REALTIME_VOICE || "ash"
           }
         }
       }
