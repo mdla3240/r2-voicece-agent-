@@ -1,0 +1,21 @@
+
+{
+  "name": "r2-voice-agent",
+  "version": "1.0.0",
+  "description": "Will - R2 Construction Services Workforce Acquisition Agent",
+  "private": true,
+  "type": "module",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": "22.x"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "ws": "^8.18.0",
+    "twilio": "^5.4.0",
+    "dotenv": "^16.4.7"
+  }
+}
