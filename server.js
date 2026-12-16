@@ -4,6 +4,7 @@ import { createServer } from "node:http";
 import WebSocket, { WebSocketServer } from "ws";
 import twilio from "twilio";
 import dotenv from "dotenv";
+import { timingSafeEqual } from "node:crypto";
 
 dotenv.config();
 
@@ -139,6 +140,51 @@ app.post("/incoming-call", (req, res) => {
   res.type("text/xml").send(response.toString());
 });
 
+// Outbound pilot: only the configured, consenting test recipient.
+const accountSid = process.env.TWILIO_ACCOUNT_SID;
+const fromNumber = process.env.TWILIO_PHONE_NUMBER;
+const testNumber = process.env.TEST_PHONE_NUMBER;
+const outboundKey = process.env.OUTBOUND_API_KEY;
+const e164 = /^\+[1-9]\d{7,14}$/;
+let lastAttempt = 0;
+let outboundBusy = false;
+app.post("/outbound-call", async (req, res) => {
+  if (!accountSid || !e164.test(fromNumber || "") || !e164.test(testNumber || "") || !outboundKey || outboundKey.length < 24) {
+    return res.status(503).json({error:"Outbound pilot not configured"});
+  }
+  const supplied = Buffer.from(req.get("Authorization") || "");
+  const expected = Buffer.from("Bearer " + outboundKey);
+  if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) {
+    return res.sendStatus(403);
+  }
+  if (req.body?.to !== testNumber) return res.status(403).json({error:"Test recipient only"});
+  if (outboundBusy || wss.clients.size || Date.now() - lastAttempt < 300000) return res.sendStatus(429);
+  outboundBusy = true;
+  lastAttempt = Date.now();
+  try {
+    const response = new twilio.twiml.VoiceResponse();
+    const stream = response.connect().stream({url: STREAM_URL + "/media-stream"});
+    stream.parameter({name:"direction",value:"outbound"});
+    response.hangup();
+    const call = await twilio(accountSid, TWILIO_AUTH_TOKEN).calls.create({
+      to: testNumber, from: fromNumber, twiml: response.toString(),
+      timeout: 25, timeLimit: 240,
+      statusCallback: PUBLIC_URL + "/outbound-status",
+      statusCallbackMethod: "POST",
+      statusCallbackEvent: ["initiated","ringing","answered","completed"]
+    });
+    res.status(202).json({sid:call.sid,status:call.status});
+  } catch (error) {
+    console.error("Outbound request failed", error.code || "unknown");
+    res.status(502).json({error:"Twilio call request failed"});
+  } finally { outboundBusy = false; }
+});
+app.post("/outbound-status", (req,res) => {
+  if (!twilio.validateRequest(TWILIO_AUTH_TOKEN, req.get("X-Twilio-Signature") || "", PUBLIC_URL + "/outbound-status", req.body)) return res.sendStatus(403);
+  console.log("Outbound status", req.body.CallSid, req.body.CallStatus);
+  res.sendStatus(204);
+});
+
 const server = createServer(app);
 
 const wss = new WebSocketServer({
@@ -195,6 +241,7 @@ wss.on("connection", (twilioSocket) => {
   let streamSid = null;
   let sessionReady = false;
   let greetingSent = false;
+  let direction = "inbound";
 
   const openaiSocket = new WebSocket(
     `wss://api.openai.com/v1/realtime?model=${MODEL}`,
@@ -228,7 +275,7 @@ function greet() {
     response: {
       instructions:
         "Speak in American English. " +
-        "Say: Hello, this is Will, the AI assistant for R2 Construction Services. How may I assist you today?"
+        (direction === "outbound" ? "Say: Hi, this is Will, an AI assistant calling on behalf of R2 Construction Services. We're looking to establish subcontracting partnerships for upcoming commercial construction projects in the Myrtle Beach area. Are you the right person to speak with about that? Wait for permission to continue." : "Say: Hello, this is Will, the AI assistant for R2 Construction Services. How may I assist you today?")
     }
   });
 }
@@ -247,12 +294,13 @@ function greet() {
           "Switch to Spanish only when the caller requests it. " +
           "Do not switch to other languages. " +
           "Maintain a natural, professional, and concise conversational style. " +
-          "Do not repeat or paraphrase every caller response. " +
+          "Never echo routine answers about trade, area, availability or experience. Move directly to the next question. Confirm only contact details, ambiguous facts or crew size when needed. " +
+          "For outbound conversations, ask permission to continue, identify the decision maker, and offer Option A first. If declined, end politely without pressure. If asked to stop, stop immediately. Do not claim information was saved. " +
           "Acknowledge answers briefly and move naturally to the next relevant question. " +
           "Confirm important details such as email addresses, phone numbers, and crew sizes. " +
           "Avoid excessive compliments, repetitive acknowledgments, and unnecessary filler. " +
           "Ask only one question at a time. " +
-          "Provide a concise summary before concluding the call.",
+          "At closing confirm only the next step and any uncertain contact details; do not recite the entire interview.",
 
         output_modalities: ["audio"],
         audio: {
@@ -287,6 +335,7 @@ function greet() {
       switch (message.event) {
         case "start":
           streamSid = message.start.streamSid;
+          direction = message.start.customParameters?.direction === "outbound" ? "outbound" : "inbound";
           greet();
           break;
 
