@@ -43,7 +43,7 @@ app.get("/", (req, res) => {
     agent: "Will",
     status: "online",
     mode: "pilot-testing",
-    version: "6.1"
+    version: "7"
   });
 });
 
@@ -213,14 +213,17 @@ wss.on("connection", (twilioSocket) => {
       const turn = {role, itemId:event.item_id, at:order.get(event.item_id)||now, transcript:event.transcript || "", receivedAt:now};
       if (role === "Will" && lastSpeechEnd) turn.approxResponseMs = Math.max(0,turn.at-lastSpeechEnd);
       turns.push(turn);
-      console.log("TEST_TRANSCRIPT", JSON.stringify({callSid,...turn}));
+      console.log("TEST_TRANSCRIPT_CAPTURED",callSid,role);
     }
     if (event.type === "conversation.item.input_audio_transcription.failed") console.warn("TEST_TRANSCRIPT_FAILED",callSid,event.item_id);
   }
   function finishCapture() {
     if (!capture) return;
     capture=false;
-    console.log("TEST_CALL_SUMMARY",JSON.stringify({callSid,startedAt,endedAt:stoppedAt||Date.now(),durationMs:(stoppedAt||Date.now())-startedAt,briefing,turns:turns.sort((a,b)=>a.at-b.at),outcome:"requires review",followUp:"requires review",evaluation:"requires review"}));
+    const record = {testOnly:true,callSid,startedAt,endedAt:stoppedAt||Date.now(),durationMs:(stoppedAt||Date.now())-startedAt,briefing,turns:turns.sort((a,b)=>a.at-b.at)};
+    const secret = process.env.N8N_WEBHOOK_SECRET;
+    if (!secret) { console.warn("TEST_ARCHIVE_NOT_CONFIGURED",callSid); return; }
+    void fetch("https://mdcmd.app.n8n.cloud/webhook/r2-will-v7-intake",{method:"POST",headers:{"Content-Type":"application/json","X-R2-Webhook-Key":secret},body:JSON.stringify(record),redirect:"error",signal:AbortSignal.timeout(20000)}).then(r=>{if(!r.ok)throw Error("HTTP "+r.status);console.log("TEST_ARCHIVE_SAVED",callSid);}).catch(()=>console.error("TEST_ARCHIVE_FAILED",callSid));
   }
   function drainCapture() {
     if (!capture) {openaiSocket.close();return;}
