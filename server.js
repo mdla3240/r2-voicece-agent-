@@ -160,8 +160,7 @@ server.on("upgrade", (req, socket, head) => {
 
   const signature = req.headers["x-twilio-signature"] || "";
   const baseUrl = PUBLIC_URL.trim().replace(/\/+$/, "");
-  const streamUrl = `${baseUrl}/media-stream`;
-
+  const streamUrl = `${baseUrl.replace(/^https:/, "wss:")}/media-stream`;
   const valid = signature && twilio.validateRequest(
     TWILIO_AUTH_TOKEN,
     signature,
